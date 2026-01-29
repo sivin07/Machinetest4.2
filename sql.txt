@@ -1,0 +1,289 @@
+CREATE DATABASE FlyWithMeDB;
+GO
+
+use FlyWithMeDB;
+
+CREATE TABLE Admin (
+    AdminId INT IDENTITY(1,1) PRIMARY KEY,
+    Username VARCHAR(50) UNIQUE NOT NULL,
+    PasswordHash VARCHAR(255) NOT NULL
+);
+
+
+
+CREATE TABLE City (
+    CityId INT IDENTITY(1,1) PRIMARY KEY,
+    CityName VARCHAR(50) UNIQUE NOT NULL,
+    State VARCHAR(50),
+    Country VARCHAR(50)
+);
+
+
+CREATE TABLE Airport (
+    AirportId INT IDENTITY(1,1) PRIMARY KEY,
+   
+    AirportName VARCHAR(100) NOT NULL,
+    CityId INT NOT NULL,
+
+    CONSTRAINT FK_Airport_City
+        FOREIGN KEY (CityId)
+        REFERENCES City(CityId)
+);
+
+
+CREATE TABLE Flight (
+    FlightId INT IDENTITY(1,1) PRIMARY KEY,
+    DepAirportId INT NOT NULL,
+    ArrAirportId INT NOT NULL,
+
+    CONSTRAINT FK_Flight_DepAirport
+        FOREIGN KEY (DepAirportId)
+        REFERENCES Airport(AirportId),
+
+    CONSTRAINT FK_Flight_ArrAirport
+        FOREIGN KEY (ArrAirportId)
+        REFERENCES Airport(AirportId)
+);
+
+use FlyWithMeDB;
+
+CREATE TABLE FlightDetails (
+    FlightDetailId INT IDENTITY(1,1) PRIMARY KEY,
+    FlightId INT NOT NULL,
+
+    DepDate DATE NOT NULL,
+    DepTime TIME NOT NULL,
+
+    ArrDate DATE NOT NULL,
+    ArrTime TIME NOT NULL,
+
+    CreatedBy INT,
+    CreatedAt DATETIME DEFAULT GETDATE(),
+
+    CONSTRAINT FK_FlightDetails_Flight
+        FOREIGN KEY (FlightId)
+        REFERENCES Flight(FlightId),
+
+    CONSTRAINT FK_FlightDetails_Admin
+        FOREIGN KEY (CreatedBy)
+        REFERENCES Admin(AdminId)
+);
+
+SELECT name FROM sys.databases;
+
+
+INSERT INTO Admin (Username, PasswordHash)
+VALUES ('admin', 'admin123');
+
+
+use FlyWithMeDB;
+
+CREATE PROCEDURE sp_AdminLogin
+    @Username VARCHAR(50),
+    @Password VARCHAR(50)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF EXISTS (
+        SELECT 1
+        FROM Admin
+        WHERE Username = @Username
+          AND PasswordHash = @Password
+    )
+        SELECT 1 AS IsValid;
+    ELSE
+        SELECT 0 AS IsValid;
+END;
+
+EXEC sp_AdminLogin 'admin', 'admin123';   -- returns 1
+EXEC sp_AdminLogin 'admin', 'wrong';      -- returns 0
+
+INSERT INTO City (CityName, State, Country)
+VALUES 
+('Kochi', 'Kerala', 'India'),
+('Delhi', 'Delhi', 'India');
+
+
+INSERT INTO Airport (AirportName, CityId)
+VALUES
+('Cochin International Airport', 1),
+('Indira Gandhi International Airport', 2);
+
+
+
+INSERT INTO Flight (DepAirportId, ArrAirportId)
+VALUES (1, 2);
+
+INSERT INTO FlightDetails
+(
+    FlightId,
+    DepDate,
+    DepTime,
+    ArrDate,
+    ArrTime,
+    CreatedBy
+)
+VALUES
+(
+    1,
+    '2026-02-01',
+    '10:00',
+    '2026-02-01',
+    '13:30',
+    1
+);
+
+
+SELECT * FROM Admin;
+SELECT * FROM City;
+SELECT * FROM Airport;
+SELECT * FROM Flight;
+SELECT * FROM FlightDetails;
+
+
+CREATE PROCEDURE sp_GetAllFlightDetails
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT
+        fd.FlightDetailId,
+        da.AirportName AS DepartureAirport,
+        fd.DepDate,
+        fd.DepTime,
+        aa.AirportName AS ArrivalAirport,
+        fd.ArrDate,
+        fd.ArrTime
+    FROM FlightDetails fd
+    INNER JOIN Flight f ON fd.FlightId = f.FlightId
+    INNER JOIN Airport da ON f.DepAirportId = da.AirportId
+    INNER JOIN Airport aa ON f.ArrAirportId = aa.AirportId
+    ORDER BY fd.FlightDetailId;
+END;
+
+
+EXEC sp_GetAllFlightDetails;
+
+CREATE PROCEDURE sp_GetFlightDetailsById
+    @FlightDetailId INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT
+        fd.FlightDetailId,
+        da.AirportName AS DepartureAirport,
+        fd.DepDate,
+        fd.DepTime,
+        aa.AirportName AS ArrivalAirport,
+        fd.ArrDate,
+        fd.ArrTime
+    FROM FlightDetails fd
+    INNER JOIN Flight f ON fd.FlightId = f.FlightId
+    INNER JOIN Airport da ON f.DepAirportId = da.AirportId
+    INNER JOIN Airport aa ON f.ArrAirportId = aa.AirportId
+    WHERE fd.FlightDetailId = @FlightDetailId;
+END;
+EXEC sp_GetFlightDetailsById 1;
+
+
+use FlyWithMeDB;
+ALTER PROCEDURE sp_AddFlightDetails
+    @DepDate    DATE,
+    @DepTime    TIME,
+    @ArrDate    DATE,
+    @ArrTime    TIME,
+    @CreatedBy  INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @FlightId INT;
+
+ 
+    SELECT TOP 1 @FlightId = FlightId
+    FROM Flight
+    ORDER BY FlightId DESC;
+
+    IF @FlightId IS NULL
+    BEGIN
+        SELECT 0 AS IsSuccess;
+        RETURN;
+    END
+
+    INSERT INTO FlightDetails
+    (
+        FlightId,
+        DepDate,
+        DepTime,
+        ArrDate,
+        ArrTime,
+        CreatedBy,
+        CreatedAt
+    )
+    VALUES
+    (
+        @FlightId,
+        @DepDate,
+        @DepTime,
+        @ArrDate,
+        @ArrTime,
+        @CreatedBy,
+        GETDATE()
+    );
+
+    SELECT 1 AS IsSuccess;
+END;
+
+
+
+EXEC sp_AddFlightDetails
+     @FlightId = 1,
+     @DepDate = '2026-02-02',
+     @DepTime = '11:00',
+     @ArrDate = '2026-02-02',
+     @ArrTime = '14:30',
+     @CreatedBy = 1;
+
+
+
+
+	 CREATE PROCEDURE sp_UpdateFlightDetails
+    @FlightDetailId INT,
+    @DepDate        DATE,
+    @DepTime        TIME,
+    @ArrDate        DATE,
+    @ArrTime        TIME
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    -- Validate FlightDetail exists
+    IF NOT EXISTS (
+        SELECT 1 FROM FlightDetails WHERE FlightDetailId = @FlightDetailId
+    )
+    BEGIN
+        SELECT 0 AS IsSuccess;
+        RETURN;
+    END
+
+    UPDATE FlightDetails
+    SET
+        DepDate = @DepDate,
+        DepTime = @DepTime,
+        ArrDate = @ArrDate,
+        ArrTime = @ArrTime
+    WHERE FlightDetailId = @FlightDetailId;
+
+    SELECT 1 AS IsSuccess;
+END;
+
+
+
+EXEC sp_UpdateFlightDetails
+     @FlightDetailId = 1,
+     @DepDate = '2026-02-03',
+     @DepTime = '12:00',	
+     @ArrDate = '2026-02-03',
+     @ArrTime = '16:00';
